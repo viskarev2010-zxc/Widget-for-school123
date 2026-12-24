@@ -38,6 +38,7 @@ app/src/main/java/com/example/widget/
 ├─ glance/      # ScheduleWidget (GlanceAppWidget) и ScheduleWidgetReceiver
 ├─ sync/        # MarksRepository, DiaryParser, DiaryCookieStore, исключения
 ├─ ui/          # ScheduleScreen, MarksDialog, LoginActivity, диалоги урока и звонков
+├─ util/        # ArcBitmap — кольцо прогресса в Bitmap с LruCache
 └─ worker/      # WidgetUpdateScheduler, MarksSyncScheduler и их воркеры/ресиверы
 ```
 
@@ -48,3 +49,30 @@ app/src/main/java/com/example/widget/
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
+
+Юнит-тесты (JUnit + Robolectric для `Bitmap`/`Canvas`):
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+## Виджет: дизайн
+
+- **Фон**: чёрный `#0D0D0D` с редкими белыми точками — `res/drawable/bg_dots.xml` (layer-list: solid + `<bitmap>` c `tileMode="repeat"` из `dot_pattern.xml`, точка 2dp, белый alpha ≈ 0.15).
+- **Карточки**: овальные, `rounded_card.xml` — rectangle `#1A1A1A`, `corners radius="24dp"`; используются для верхней карточки статуса и нижней карточки оценок.
+- **Кольцо прогресса**: `Canvas.drawCircle` (трек) + `Canvas.drawArc` от −90°, `Paint.Cap.ROUND`, `ANTI_ALIAS_FLAG` → `Bitmap` → `ImageProvider(bitmap)` (`util/ArcBitmap.kt`); результат кэшируется в `LruCache` по размеру, проценту, толщине и цветам; цвета: трек `#333333`, прогресс `#4CAF50`.
+- **Круги оценок**: `circle_bg.xml` (oval `#2A2A2A`) 36dp + значение оценки и подпись предмета.
+- **Ограничение**: Glance не поддерживает `Canvas`, поэтому кольцо рисуется заранее в `Bitmap`, а не как Compose-элемент.
+- **Ограничение**: `GlanceModifier.cornerRadius` работает только на API 31+, поэтому скругления сделаны через Shape Drawable (`minSdk = 24`).
+
+## Ручной чек-лист проверки виджета
+
+1. Установить APK: `adb install -r app/build/outputs/apk/debug/app-debug.apk` (данные сохраняются).
+2. Добавить виджет на главный экран.
+3. Проверить фон: чёрный с белыми точками (не сплошной).
+4. Проверить овальную карточку текущего урока: название, «осталось N мин», следующий урок.
+5. Проверить кольцо прогресса справа: зелёная дуга, 100% — полная окружность, 50% — половина.
+6. Проверить нижнюю карточку оценок: круги с оценками, подписи предметов.
+7. Проверить состояния: «Перемена», «Уроков нет», «Уроки закончились».
+8. Проверить `sessionExpired` → текст «Требуется вход».
+9. Проверить, что виджет обновляется при смене урока (AlarmManager) и после синка оценок (`MarksSyncWorker`).
