@@ -33,6 +33,11 @@ object MarksRepository {
     fun lastError(context: Context): String? =
         prefs(context).getString(KEY_LAST_ERROR, null)
 
+    fun isSessionExpired(context: Context): Boolean {
+        val error = lastError(context) ?: return false
+        return error.contains("сессия", ignoreCase = true)
+    }
+
     suspend fun syncMarks(context: Context): Result<List<Mark>> = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val cookies = DiaryCookieStore.getCookies(appContext)
