@@ -35,6 +35,7 @@ fun MarksDialog(
     hasSession: Boolean,
     refreshing: Boolean,
     message: String?,
+    messageIsError: Boolean,
     onRefresh: () -> Unit,
     onLogin: () -> Unit,
     onDismiss: () -> Unit
@@ -65,12 +66,33 @@ fun MarksDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                if (message != null) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                val bannerText = message ?: if (!hasSession) {
+                    "Сессия истекла — войдите через Госуслуги"
+                } else {
+                    null
+                }
+                if (bannerText != null) {
+                    val isError = messageIsError || message == null
+                    Surface(
+                        color = if (isError) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = bannerText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isError) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
                 }
 
                 if (marks.isEmpty()) {

@@ -21,7 +21,6 @@ object DiaryParser {
     fun isSessionExpired(html: String): Boolean {
         if (PASSWORD_INPUT_REGEX.containsMatchIn(html)) return true
         val lower = html.lowercase()
-        if (lower.contains("esia.gosuslugi.ru") || lower.contains("login.gosuslugi.ru")) return true
         if (lower.contains("journal-app/login") || lower.contains("auth/login")) return true
         return !html.contains(USER_LABEL_CLASS)
     }

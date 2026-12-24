@@ -55,3 +55,4 @@ AGP 9.5.3, Gradle 9.6.0, Kotlin 2.2.10, minSdk 24, compileSdk 37, KSP 2.3.16 (2.
 ## Последние изменения
 - 2026-12-24 — созданы Room, домен, виджет, планировщик, UI, README, MEMORY.md; запушено в GitHub.
 - 2026-12-24 — реализована интеграция оценок edu.gounn.ru: Mark/MarkDao, AppDatabase v2 + миграция, sync-слой, WebView-вход, MarksSyncWorker, MarksDialog, показ оценок в виджете.
+- 2026-12-24 — добавлен баннер ошибки/истёкшей сессии в MarksDialog (errorContainer) и unit-тесты DiaryParserTest (парсинг, «Н», исправления, год, сессия, captcha).

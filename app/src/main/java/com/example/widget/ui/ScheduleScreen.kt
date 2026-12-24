@@ -103,6 +103,7 @@ fun ScheduleScreen() {
     var showMarks by remember { mutableStateOf(false) }
     var refreshingMarks by remember { mutableStateOf(false) }
     var marksMessage by remember { mutableStateOf<String?>(null) }
+    var marksMessageIsError by remember { mutableStateOf(false) }
     var lastSyncMillis by remember { mutableStateOf(MarksRepository.lastSyncTime(appContext)) }
 
     val markDao = remember { AppDatabase.getInstance(appContext).markDao() }
@@ -114,11 +115,13 @@ fun ScheduleScreen() {
         val result = MarksRepository.syncMarks(appContext)
         refreshingMarks = false
         result.onSuccess { loaded ->
+            marksMessageIsError = false
             lastSyncMillis = MarksRepository.lastSyncTime(appContext)
             marksMessage = if (loaded.isEmpty()) "Оценок нет" else "Загружено оценок: ${loaded.size}"
             runCatching { ScheduleWidget().updateAll(appContext) }
             WidgetUpdateScheduler.scheduleNext(appContext)
         }.onFailure { error ->
+            marksMessageIsError = true
             marksMessage = when (error) {
                 is SessionExpiredException -> "Сессия истекла — войдите через Госуслуги"
                 is HttpException -> "Ошибка сервера: ${error.code}"
@@ -132,6 +135,7 @@ fun ScheduleScreen() {
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             scope.launch {
+                marksMessageIsError = false
                 marksMessage = "Вход сохранён, загружаем оценки…"
                 syncMarksAndWidget()
             }
@@ -241,6 +245,7 @@ fun ScheduleScreen() {
             hasSession = DiaryCookieStore.hasSession(appContext),
             refreshing = refreshingMarks,
             message = marksMessage,
+            messageIsError = marksMessageIsError,
             onRefresh = { scope.launch { syncMarksAndWidget() } },
             onLogin = {
                 loginLauncher.launch(Intent(context, LoginActivity::class.java))
