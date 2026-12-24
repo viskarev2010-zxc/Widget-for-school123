@@ -1,52 +1,57 @@
 # MEMORY.md — краткая выжимка о проекте Widget
 
 ## Состояние на 2026-12-24
-Готовы: слой Room, домен расчёта статуса, виджет Glance, планировщик, UI Compose и README. Интеграция с edu.gounn.ru (РГИС НОП) запланирована, но не начата.
+Готовы: Room, домен, виджет, планировщик, UI расписания и интеграция оценок с edu.gounn.ru (вход ЕСИА, парсинг, фоновое обновление, показ в виджете). Сборка `assembleDebug` успешна.
 
 ## Стек
-AGP 9.5.3, Gradle 9.6.0, Kotlin 2.2.10, minSdk 24, compileSdk 37, KSP 2.3.16 (2.2.10-2.0.2 несовместим с built-in Kotlin в AGP 9), Glance 1.2.0 (glance-appwidget, glance-material3), Room 2.8.5 (room-runtime, room-ktx, room-compiler), WorkManager 2.11.2 (work-runtime-ktx), material-icons-core, isCoreLibraryDesugaringEnabled = true + desugar_jdk_libs 2.1.5 (java.time на API 24).
+AGP 9.5.3, Gradle 9.6.0, Kotlin 2.2.10, minSdk 24, compileSdk 37, KSP 2.3.16 (2.2.10-2.0.2 несовместим с built-in Kotlin в AGP 9), Glance 1.2.0, Room 2.8.5, WorkManager 2.11.2, material-icons-core, Jsoup 1.24.1, desugar_jdk_libs 2.1.5 (isCoreLibraryDesugaringEnabled = true).
 
 ## Структура пакетов
-- `data` — Room-сущности (BellSlot, DaySchedule, Lesson), ScheduleDao, AppDatabase (синглтон), ScheduleDefaults.
-- `domain` — ScheduleStatusCalculator (расчёт состояния для виджета).
-- `glance` — ScheduleWidget (GlanceAppWidget), ScheduleWidgetReceiver.
-- `worker` — WidgetUpdateScheduler, WidgetUpdateWorker, WidgetUpdateReceiver, BootReceiver.
-- `ui` — ScheduleScreen, LessonEditDialog, BellSlotsDialog, TimeValidation, MainActivity.
+- `data` — BellSlot, DaySchedule, Lesson, Mark, ScheduleDao, MarkDao, AppDatabase (v2, миграция 1→2), ScheduleDefaults.
+- `domain` — ScheduleStatusCalculator (4 состояния).
+- `glance` — ScheduleWidget, ScheduleWidgetReceiver.
+- `sync` — DiaryCookieStore, DiaryParser, MarksRepository, SessionExpiredException, HttpException.
+- `worker` — WidgetUpdateScheduler, WidgetUpdateWorker, WidgetUpdateReceiver, BootReceiver, MarksSyncScheduler, MarksSyncWorker.
+- `ui` — ScheduleScreen, LessonEditDialog, BellSlotsDialog, TimeValidation, MarksDialog, LoginActivity, MainActivity.
 
 ## Что уже реализовано
-- Room: BellSlot (id, lessonNumber, startTime, endTime), DaySchedule (id, dayOfWeek, isDayOff = false), Lesson (id, dayOfWeek, lessonNumber, subject, startTime, endTime); ScheduleDao (Flow + CRUD, getDaySchedule/getLessonsForDay); шаблон 7 уроков 08:30–09:15 … 14:10–14:55 с автозаполнением.
-- Домен: LessonInProgress (прогресс 0f..1f, минуты до конца, следующий урок + время, остаток до конца дня), Break, NoLessonsToday, LessonsFinished.
-- Виджет 4×2 (растягиваемый) в стиле Material You: GlanceTheme, скругление 24dp, LinearProgressIndicator, клик → MainActivity, данные из Room.
-- Планировщик: AlarmManager на начало следующей минуты + fallback без точного разрешения, страховочный периодический WorkManager 15 мин, перепланирование после загрузки; SCHEDULE_EXACT_ALARM и RECEIVE_BOOT_COMPLETED в манифесте.
-- UI: TopAppBar «Расписание» + «Звонки», чипсы Пн–Вс (старт с текущего дня), Switch «Уроков нет», карточки уроков (редактирование по клику, удаление корзиной), FAB «Добавить урок»; любое изменение → `ScheduleWidget().updateAll(context)` + `WidgetUpdateScheduler.scheduleNext(context)`.
-- Диалоги: урок (следующий номер + время из BellSlot, индивидуальная правка времени, валидация ЧЧ:ММ и конца позже начала), шаблон звонков (правка времени, добавление слота).
-- README.md; Git в `main/`, ветка `main`, remote `https://github.com/viskarev2010-zxc/Widget-for-school123`, коммиты `06aa498` и `ba7f714`.
+- Room-расписание: BellSlot, DaySchedule (isDayOff), Lesson; DAO с Flow и CRUD; шаблон 7 уроков (08:30–09:15 … 14:10–14:55).
+- Домен: LessonInProgress, Break, NoLessonsToday, LessonsFinished.
+- Виджет 4×2 Material You (GlanceTheme, 24dp, LinearProgressIndicator, клик → MainActivity) + последние 2 оценки с подписью предмета.
+- Планировщик виджета: AlarmManager на следующую минуту + fallback, периодический WorkManager 15 мин, BootReceiver.
+- UI расписания: TopAppBar «Расписание» + «Оценки» + «Звонки», чипсы Пн–Вс, Switch «Уроков нет», карточки уроков, FAB; любое изменение → updateAll + scheduleNext.
+- Интеграция оценок edu.gounn.ru (`https://edu.gounn.ru/?show=home`): вход через ЕСИА в WebView (LoginActivity), сохранение всех cookie из CookieManager (DiaryCookieStore); парсинг ul.ej-accordions jsoup (DiaryParser); исправления — только итоговая оценка, comment = «испр. с N»; «Н» пропускается; дата → epochDay с годом относительно текущего месяца.
+- Синхронизация оценок (MarksRepository): cookie в заголовке, timeout 15s, до 3 попыток exponential backoff (1/2/4 с), 5xx → HttpException, captcha/«Сервис недоступен» → 503, отсутствие `.navigation-top-item__label`/форма логина/ЕСИА → SessionExpiredException; замена marks в Room только при успехе (кэш последних данных); последнее время синхронизации и ошибка в SharedPreferences.
+- Фоновое обновление оценок: MarksSyncScheduler (PeriodicWork 15 мин + syncNow, сеть, backoff), MarksSyncWorker (успех → updateAll виджета); запуск из ScheduleScreen и onEnabled виджета.
+- MarksDialog: список оценок, дата, комментарий, время последнего обновления, кнопки «Войти через Госуслуги», «Обновить», «Закрыть».
+- README.md, MEMORY.md; Git в `main/`, remote Widget-for-school123.
 
 ## Что в работе / не сделано
-- Интеграция с `https://edu.gounn.ru/journal-app` (РГИС НОП, МАОУ Школа № 84): вход через ЕСИА, парсинг HTML по cookie, GET расписания текущей недели и сохранение в Room, оценки с фоновым обновлением каждые 15 мин, кнопка «Обновить расписание», отображение оценок в виджете.
-- Требуемое в интеграции: timeout, retry с exponential backoff, обработка истечения сессии, кэш последних успешных данных.
+- Нет автоматической проверки сессии при показе диалога (проверяется при запросе).
+- Нет выхода/смены аккаунта (cookie можно только перезаписать повторным входом).
 
 ## Принятые решения (и почему)
+- Только оценки интегрируются с дневником; расписание остаётся ручным.
 - KSP 2.3.16, а не 2.2.10-2.0.2 — совместимость с built-in Kotlin в AGP 9.
-- Контекст Ollama 16384, а не 32768 — экономия памяти.
-- WorkManager 15 мин, а не 10 — минимальный период PeriodicWork.
-- `studentId` извлекается из href `/journal-app/u.(\d+)`, а не хардкодится.
-- Сохранять все cookie (включая CSRF-TOKEN); для GET он в заголовке не нужен.
-- Оценки «Н» не отображаются; при исправлении («испр. с 2») берётся только итоговая оценка.
-- `Mark.date` хранится как epochDay; год вычисляется относительно текущего месяца (month > текущего → год−1).
+- WorkManager 15 мин — минимальный период PeriodicWork.
+- Контекст Ollama 16384 — экономия памяти.
+- Jsoup для парсинга HTML — надёжнее регулярных выражений.
+- Сохранять все cookie строкой из CookieManager; studentId в URL не нужен.
+- «Н» пропускается; при исправлении («испр. с 2») берётся только итоговая оценка.
+- Mark.date — epochDay; год: month > текущего → год−1.
+- Оценки в Room заменяются только при успешном парсинге — кэш сохраняется при ошибках.
 
 ## Известные ограничения
-- Cookie системного браузера недоступны (изоляция Android).
-- Сессия ЕСИА истекает — нужен ручной повторный вход.
-- HTML и селекторы РГИС НОП могут измениться.
+- Cookie системного браузера недоступны (изоляция Android) — вход только в WebView приложения.
+- Сессия ЕСИА истекает — нужен ручной повторный вход через «Войти через Госуслуги».
+- HTML и селекторы edu.gounn.ru могут измениться.
 - С 09.2026 возможен переход на «Госуслуги Моя школа».
 - `opencode.json` лежит в `Widget/` (вне `main/`) и в Git не коммитится.
 
 ## Открытые вопросы
-- Как показывать оценки в виджете: сколько последних и как выбирать предмет.
-- Нужен ли WebView-вход в приложении или внешний браузер с передачей cookie.
-- Как обрабатывать несколько детей/аккаунтов.
+- Нужно ли скрывать/удалять старые оценки (сейчас хранится вся история из дневника).
+- Нужен ли выбор количества оценок в виджете (сейчас последние 2).
 
 ## Последние изменения
-- 2026-12-24 — созданы Room-слой, домен, виджет Glance, планировщик, UI Compose; добавлен README.md; запушено в GitHub.
-- 2026-12-24 — создан MEMORY.md по итогам анализа проекта (helper).
+- 2026-12-24 — созданы Room, домен, виджет, планировщик, UI, README, MEMORY.md; запушено в GitHub.
+- 2026-12-24 — реализована интеграция оценок edu.gounn.ru: Mark/MarkDao, AppDatabase v2 + миграция, sync-слой, WebView-вход, MarksSyncWorker, MarksDialog, показ оценок в виджете.

@@ -27,6 +27,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.example.widget.MainActivity
 import com.example.widget.data.AppDatabase
+import com.example.widget.data.Mark
 import com.example.widget.domain.ScheduleStatusCalculator
 import com.example.widget.domain.ScheduleStatusCalculator.ScheduleStatus
 import java.time.LocalDate
@@ -48,10 +49,15 @@ class ScheduleWidget : GlanceAppWidget() {
             now = now
         )
         val timeText = now.format(TIME_FORMATTER)
+        val latestMarks = AppDatabase.getInstance(context).markDao().getLatest(2)
 
         provideContent {
             GlanceTheme {
-                ScheduleWidgetContent(status = status, timeText = timeText)
+                ScheduleWidgetContent(
+                    status = status,
+                    timeText = timeText,
+                    latestMarks = latestMarks
+                )
             }
         }
     }
@@ -64,7 +70,8 @@ class ScheduleWidget : GlanceAppWidget() {
 @Composable
 private fun ScheduleWidgetContent(
     status: ScheduleStatus,
-    timeText: String
+    timeText: String,
+    latestMarks: List<Mark>
 ) {
     Column(
         modifier = GlanceModifier
@@ -105,6 +112,21 @@ private fun ScheduleWidgetContent(
                     color = GlanceTheme.colors.onSurface,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
+                ),
+                maxLines = 2
+            )
+        }
+
+        if (latestMarks.isNotEmpty()) {
+            Spacer(modifier = GlanceModifier.height(4.dp))
+            Text(
+                text = "Оценки: " + latestMarks.joinToString("  •  ") {
+                    "${it.subject}: ${it.value}"
+                },
+                style = TextStyle(
+                    color = GlanceTheme.colors.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
                 ),
                 maxLines = 2
             )

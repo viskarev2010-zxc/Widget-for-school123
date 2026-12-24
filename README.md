@@ -15,6 +15,8 @@ Android-приложение для ведения школьного распи
   - клик по виджету открывает приложение.
 - Автоматическое обновление виджета: точный AlarmManager-таймер на следующую минуту, WorkManager-задача и периодическая страховка раз в 15 минут; перепланирование после перезагрузки устройства.
 - Мгновенная синхронизация виджета при любом изменении расписания.
+- Оценки из дневника edu.gounn.ru (РГИС НОП): вход через ЕСИА в WebView, сохранение cookie, парсинг `?show=home` (jsoup), фоновое обновление WorkManager раз в 15 минут, показ последних оценок с подписью предмета в виджете.
+- Синхронизация оценок: timeout, 3 попытки с exponential backoff, обработка истёкшей сессии, кэширование последних успешных данных в Room.
 
 ## Стек
 
@@ -23,6 +25,7 @@ Android-приложение для ведения школьного распи
 - Room 2.8.5 (SQLite) + KSP
 - WorkManager 2.11.2
 - AGP 9.5.3, Kotlin 2.2.10, minSdk 24, compileSdk 37
+- Jsoup 1.24.1 (парсинг HTML дневника)
 - Core library desugaring (`java.time` на API 24+)
 
 ## Структура
@@ -33,8 +36,9 @@ app/src/main/java/com/example/widget/
 ├─ data/        # Room: BellSlot, DaySchedule, Lesson, ScheduleDao, AppDatabase, шаблон звонков
 ├─ domain/      # ScheduleStatusCalculator — расчёт состояния для виджета
 ├─ glance/      # ScheduleWidget (GlanceAppWidget) и ScheduleWidgetReceiver
-├─ ui/          # ScheduleScreen, диалоги урока и шаблона звонков, валидация времени
-└─ worker/      # WidgetUpdateScheduler, WidgetUpdateWorker, WidgetUpdateReceiver, BootReceiver
+├─ sync/        # MarksRepository, DiaryParser, DiaryCookieStore, исключения
+├─ ui/          # ScheduleScreen, MarksDialog, LoginActivity, диалоги урока и звонков
+└─ worker/      # WidgetUpdateScheduler, MarksSyncScheduler и их воркеры/ресиверы
 ```
 
 ## Сборка

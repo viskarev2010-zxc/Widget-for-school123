@@ -1,6 +1,10 @@
 package com.example.widget.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +54,11 @@ import com.example.widget.data.DaySchedule
 import com.example.widget.data.Lesson
 import com.example.widget.data.ScheduleDao
 import com.example.widget.glance.ScheduleWidget
+import com.example.widget.sync.DiaryCookieStore
+import com.example.widget.sync.HttpException
+import com.example.widget.sync.MarksRepository
+import com.example.widget.sync.SessionExpiredException
+import com.example.widget.worker.MarksSyncScheduler
 import com.example.widget.worker.WidgetUpdateScheduler
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -72,6 +81,10 @@ fun ScheduleScreen() {
         }
     }
 
+    LaunchedEffect(Unit) {
+        MarksSyncScheduler.schedulePeriodic(appContext)
+    }
+
     val bellSlots by remember(dao) { dao.observeBellSlots() }
         .collectAsState(initial = emptyList())
 
@@ -87,6 +100,43 @@ fun ScheduleScreen() {
     var showBellSlots by remember { mutableStateOf(false) }
     var showAddLesson by remember { mutableStateOf(false) }
     var editingLesson by remember { mutableStateOf<Lesson?>(null) }
+    var showMarks by remember { mutableStateOf(false) }
+    var refreshingMarks by remember { mutableStateOf(false) }
+    var marksMessage by remember { mutableStateOf<String?>(null) }
+    var lastSyncMillis by remember { mutableStateOf(MarksRepository.lastSyncTime(appContext)) }
+
+    val markDao = remember { AppDatabase.getInstance(appContext).markDao() }
+    val marks by remember(markDao) { markDao.observeAll() }
+        .collectAsState(initial = emptyList())
+
+    suspend fun syncMarksAndWidget() {
+        refreshingMarks = true
+        val result = MarksRepository.syncMarks(appContext)
+        refreshingMarks = false
+        result.onSuccess { loaded ->
+            lastSyncMillis = MarksRepository.lastSyncTime(appContext)
+            marksMessage = if (loaded.isEmpty()) "Оценок нет" else "Загружено оценок: ${loaded.size}"
+            runCatching { ScheduleWidget().updateAll(appContext) }
+            WidgetUpdateScheduler.scheduleNext(appContext)
+        }.onFailure { error ->
+            marksMessage = when (error) {
+                is SessionExpiredException -> "Сессия истекла — войдите через Госуслуги"
+                is HttpException -> "Ошибка сервера: ${error.code}"
+                else -> "Ошибка загрузки: ${error.message ?: "нет соединения"}"
+            }
+        }
+    }
+
+    val loginLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            scope.launch {
+                marksMessage = "Вход сохранён, загружаем оценки…"
+                syncMarksAndWidget()
+            }
+        }
+    }
 
     val isDayOff = daySchedule?.isDayOff == true
     val nextLessonNumber = (lessons.maxOfOrNull { it.lessonNumber } ?: 0) + 1
@@ -96,6 +146,9 @@ fun ScheduleScreen() {
             TopAppBar(
                 title = { Text("Расписание") },
                 actions = {
+                    TextButton(onClick = { showMarks = true }) {
+                        Text("Оценки")
+                    }
                     TextButton(onClick = { showBellSlots = true }) {
                         Text("Звонки")
                     }
@@ -179,6 +232,21 @@ fun ScheduleScreen() {
                 }
             }
         }
+    }
+
+    if (showMarks) {
+        MarksDialog(
+            marks = marks,
+            lastSyncMillis = lastSyncMillis,
+            hasSession = DiaryCookieStore.hasSession(appContext),
+            refreshing = refreshingMarks,
+            message = marksMessage,
+            onRefresh = { scope.launch { syncMarksAndWidget() } },
+            onLogin = {
+                loginLauncher.launch(Intent(context, LoginActivity::class.java))
+            },
+            onDismiss = { showMarks = false }
+        )
     }
 
     if (showBellSlots) {
