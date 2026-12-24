@@ -23,17 +23,20 @@ class DotsBackgroundTest {
     }
 
     @Test
-    fun `draws black background with white dots`() {
+    fun `draws rounded black background with white dots`() {
         val bitmap = DotsBackground.create(widthPx = 80, heightPx = 48, density = 1f)
 
         assertNotNull(bitmap)
         assertEquals(80, bitmap.width)
         assertEquals(48, bitmap.height)
 
-        // Угол — чистый чёрный фон #0D0D0D.
-        assertEquals(0xFF0D0D0D.toInt(), bitmap.getPixel(0, 0))
-        // Центр плитки 8dp — точка (светлее фона).
+        // Угол (вне радиуса скругления 16dp) — прозрачный.
+        assertEquals(0, bitmap.getPixel(0, 0) ushr 24)
+
+        // Точка ближе к центру (плитка 8dp, центр в 4,4 и 12,12 ...) — светлее фона.
         assertNotEquals(0xFF0D0D0D.toInt(), bitmap.getPixel(4, 4))
+        // Левая кромка на середине высоты — внутри скругления, непрозрачный фон.
+        assertEquals(0xFF, bitmap.getPixel(0, 24) ushr 24)
     }
 
     @Test

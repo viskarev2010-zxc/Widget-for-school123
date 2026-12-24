@@ -75,15 +75,8 @@ class ScheduleWidget : GlanceAppWidget() {
         )
         val timeText = now.format(TIME_FORMATTER)
 
-        // Оценки за сегодня и вчера (date — дата из скобок в дневнике, см. README),
-        // максимум 6, список вертикально прокручивается через LazyColumn.
-        val todayEpochDay = today.toEpochDay()
-        val yesterdayEpochDay = today.minusDays(1).toEpochDay()
-        val marks = database.markDao().getBetween(
-            fromEpochDay = yesterdayEpochDay,
-            toEpochDay = todayEpochDay,
-            limit = MAX_MARKS
-        )
+        // Последние 6 оценок без фильтра по дате; список вертикально прокручивается (LazyColumn).
+        val marks = database.markDao().getLatest(MAX_MARKS)
         val sessionExpired = !DiaryCookieStore.hasSession(context) ||
             MarksRepository.isSessionExpired(context)
 

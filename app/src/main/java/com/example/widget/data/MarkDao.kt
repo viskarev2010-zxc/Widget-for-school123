@@ -19,12 +19,6 @@ interface MarkDao {
     @Query("SELECT * FROM marks ORDER BY date DESC, id DESC LIMIT :limit")
     suspend fun getLatest(limit: Int): List<Mark>
 
-    @Query(
-        "SELECT * FROM marks WHERE date >= :fromEpochDay AND date <= :toEpochDay " +
-            "ORDER BY date DESC, id DESC LIMIT :limit"
-    )
-    suspend fun getBetween(fromEpochDay: Long, toEpochDay: Long, limit: Int): List<Mark>
-
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(marks: List<Mark>): List<Long>
 
