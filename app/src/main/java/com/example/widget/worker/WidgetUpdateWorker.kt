@@ -6,18 +6,27 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.widget.glance.ScheduleWidget
 
+/**
+ * Обновляет виджет расписания. Не имеет сетевых ограничений:
+ * расписание хранится локально в Room и должно обновляться офлайн.
+ */
 class WidgetUpdateWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        return try {
+        var success = false
+        try {
             ScheduleWidget().updateAll(applicationContext)
-            WidgetUpdateScheduler.scheduleNext(applicationContext)
-            Result.success()
+            success = true
         } catch (_: Throwable) {
-            Result.retry()
+            success = false
+        } finally {
+            // Следующий минутный будильник ставим в любом случае,
+            // чтобы цепочка обновлений не обрывалась при ошибке/офлайне.
+            WidgetUpdateScheduler.scheduleNext(applicationContext)
         }
+        return if (success) Result.success() else Result.retry()
     }
 }

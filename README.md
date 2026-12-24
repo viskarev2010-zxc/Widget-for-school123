@@ -69,6 +69,19 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 - **Ограничение**: Glance не поддерживает `Canvas`, поэтому кольцо и фон рисуются заранее в `Bitmap`, а не как Compose-элементы.
 - **Ограничение**: `GlanceModifier.cornerRadius` работает только на API 31+, поэтому скругления сделаны через Shape Drawable (`minSdk = 24`).
 
+## Обновление виджета
+
+- **Расписание обновляется без интернета**: расписание хранится локально в Room, `WidgetUpdateScheduler` ставит AlarmManager-будильник на начало следующей минуты и периодический `WorkManager`-запрос `schedule_widget_periodic_update` (15 мин) **без сетевых ограничений** (`NetworkType.NOT_REQUIRED`); разовый воркер `schedule_widget_one_time_update` тоже без сети.
+- **Оценки обновляются только с сетью**: `MarksSyncScheduler` (`marks_sync_periodic`, `marks_sync_now`) имеет `NetworkType.CONNECTED`; это отдельные unique names и не влияет на расписание.
+- `WidgetUpdateReceiver` при срабатывании будильника сразу перепланирует следующий будильник (`scheduleNext`) и ставит разовое обновление; `WidgetUpdateWorker` перепланирует будильник в `finally` даже при ошибке.
+- **Ограничение Doze**: в режиме сна `setExactAndAllowWhileIdle`/`setAndAllowWhileIdle` срабатывает не чаще примерно раза в 9 минут; без разрешения «Будильники и напоминания» (Android 12+) используется неточный `setAndAllowWhileIdle`. Это ограничение системы, а не сети.
+- Ручная проверка офлайна:
+  1. Включить авиарежим.
+  2. Добавить виджет на главный экран.
+  3. Дождаться смены урока (или перевести время вручную) — виджет должен обновиться.
+  4. `adb shell dumpsys activity service WorkManager` — задача `schedule_widget_periodic_update` / `schedule_widget_one_time_update` без сетевого ограничения.
+  5. Включить интернет — оценки синхронизируются, расписание продолжает обновляться.
+
 ## Ручной чек-лист проверки виджета
 
 1. Установить APK: `adb install -r app/build/outputs/apk/debug/app-debug.apk` (данные сохраняются).
