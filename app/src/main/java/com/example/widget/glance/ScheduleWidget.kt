@@ -1,5 +1,6 @@
 package com.example.widget.glance
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -13,9 +14,13 @@ import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.action.Action
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AppWidgetId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -42,20 +47,22 @@ import com.example.widget.domain.ScheduleStatusCalculator.ScheduleStatus
 import com.example.widget.sync.DiaryCookieStore
 import com.example.widget.sync.MarksRepository
 import com.example.widget.util.ArcBitmap
+import com.example.widget.util.DotsBackground
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /**
  * Виджет расписания и оценок.
- * Фон и карточки — фиксированные drawable (bg_dots, rounded_card, circle_bg),
- * поэтому динамические цвета Material You используются только как акценты темы.
+ * Фон (чёрный с точками) рендерится в Bitmap через Canvas (DotsBackground),
+ * карточки — фиксированные Shape Drawable (rounded_card, circle_bg).
  */
 class ScheduleWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val now = LocalTime.now()
-        val dayOfWeek = LocalDate.now().dayOfWeek.value
+        val today = LocalDate.now()
+        val dayOfWeek = today.dayOfWeek.value
         val database = AppDatabase.getInstance(context)
         val dao = database.scheduleDao()
         val daySchedule = dao.getDaySchedule(dayOfWeek)
@@ -68,7 +75,15 @@ class ScheduleWidget : GlanceAppWidget() {
         )
         val timeText = now.format(TIME_FORMATTER)
 
-        val marks = database.markDao().getLatest(MARKS_LIMIT)
+        // Оценки за сегодня и вчера (date — дата из скобок в дневнике, см. README),
+        // максимум 6, список вертикально прокручивается через LazyColumn.
+        val todayEpochDay = today.toEpochDay()
+        val yesterdayEpochDay = today.minusDays(1).toEpochDay()
+        val marks = database.markDao().getBetween(
+            fromEpochDay = yesterdayEpochDay,
+            toEpochDay = todayEpochDay,
+            limit = MAX_MARKS
+        )
         val sessionExpired = !DiaryCookieStore.hasSession(context) ||
             MarksRepository.isSessionExpired(context)
 
@@ -85,12 +100,20 @@ class ScheduleWidget : GlanceAppWidget() {
             null
         }
 
+        val (widthDp, heightDp) = widgetSizeDp(context, id)
+        val backgroundBitmap = DotsBackground.create(
+            widthPx = (widthDp * density).toInt(),
+            heightPx = (heightDp * density).toInt(),
+            density = density
+        )
+
         provideContent {
             GlanceTheme {
                 ScheduleWidgetContent(
                     status = status,
                     timeText = timeText,
                     progressBitmap = progressBitmap,
+                    backgroundBitmap = backgroundBitmap,
                     marks = marks,
                     sessionExpired = sessionExpired
                 )
@@ -98,18 +121,31 @@ class ScheduleWidget : GlanceAppWidget() {
         }
     }
 
+    private fun widgetSizeDp(context: Context, id: GlanceId): Pair<Int, Int> {
+        val appWidgetId = (id as? AppWidgetId)?.appWidgetId
+        if (appWidgetId != null) {
+            val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            if (width > 0 && height > 0) return width to height
+        }
+        return DEFAULT_WIDTH_DP to DEFAULT_HEIGHT_DP
+    }
+
     private companion object {
         val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        const val RING_SIZE_DP = 48f
-        const val RING_STROKE_DP = 5f
+        const val RING_SIZE_DP = 40f
+        const val RING_STROKE_DP = 4f
         const val RING_TRACK_COLOR = 0xFF333333.toInt()
         const val RING_PROGRESS_COLOR = 0xFF4CAF50.toInt()
-        // 4×3 (ширина ~250dp): 2 оценки по 90dp с подписями помещаются без обрезки,
-        // 3 оценки уже сжимают подписи предметов.
-        const val MARKS_LIMIT = 2
+        const val MAX_MARKS = 6
+        // 4×3: fallback-размер, если launcher не отдал OPTION_APPWIDGET_MIN_WIDTH/HEIGHT.
+        const val DEFAULT_WIDTH_DP = 250
+        const val DEFAULT_HEIGHT_DP = 180
     }
 }
 
+private val MARK_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM")
 private val TEXT_WHITE = ColorProvider(Color(0xFFFFFFFF))
 private val TEXT_LIGHT_GRAY = ColorProvider(Color(0xFFB3B3B3))
 private val TEXT_GREEN = ColorProvider(Color(0xFF4CAF50))
@@ -119,25 +155,33 @@ private fun ScheduleWidgetContent(
     status: ScheduleStatus,
     timeText: String,
     progressBitmap: Bitmap?,
+    backgroundBitmap: Bitmap,
     marks: List<Mark>,
     sessionExpired: Boolean
 ) {
+    val openApp: Action = actionStartActivity(
+        Intent(LocalContext.current, MainActivity::class.java)
+    )
+
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(ImageProvider(R.drawable.bg_dots))
-            .padding(12.dp)
-            .clickable(
-                actionStartActivity(Intent(LocalContext.current, MainActivity::class.java))
-            )
+            .background(ImageProvider(backgroundBitmap))
+            .padding(8.dp)
+            .clickable(openApp)
     ) {
         TopStatusCard(
             status = status,
             timeText = timeText,
             progressBitmap = progressBitmap
         )
-        Spacer(modifier = GlanceModifier.height(8.dp))
-        MarksCard(marks = marks, sessionExpired = sessionExpired)
+        Spacer(modifier = GlanceModifier.height(6.dp))
+        MarksCard(
+            marks = marks,
+            sessionExpired = sessionExpired,
+            openApp = openApp,
+            modifier = GlanceModifier.fillMaxWidth().defaultWeight()
+        )
     }
 }
 
@@ -158,18 +202,18 @@ private fun TopStatusCard(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(ImageProvider(R.drawable.rounded_card))
-            .padding(12.dp)
+            .padding(8.dp)
     ) {
         Text(
             text = "$header  •  $timeText",
             style = TextStyle(
                 color = TEXT_LIGHT_GRAY,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             ),
             maxLines = 1
         )
-        Spacer(modifier = GlanceModifier.height(4.dp))
+        Spacer(modifier = GlanceModifier.height(2.dp))
 
         when (status) {
             is ScheduleStatus.LessonInProgress -> Row(
@@ -181,7 +225,7 @@ private fun TopStatusCard(
                         text = status.subject,
                         style = TextStyle(
                             color = TEXT_WHITE,
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1
@@ -190,7 +234,7 @@ private fun TopStatusCard(
                         text = "Осталось ${status.minutesLeft} мин",
                         style = TextStyle(
                             color = TEXT_GREEN,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         ),
                         maxLines = 1
@@ -200,18 +244,18 @@ private fun TopStatusCard(
                             text = "Следующий: ${status.nextSubject} в ${status.nextStartTime}",
                             style = TextStyle(
                                 color = TEXT_LIGHT_GRAY,
-                                fontSize = 11.sp
+                                fontSize = 10.sp
                             ),
                             maxLines = 1
                         )
                     }
                 }
                 if (progressBitmap != null) {
-                    Spacer(modifier = GlanceModifier.width(8.dp))
+                    Spacer(modifier = GlanceModifier.width(6.dp))
                     Image(
                         provider = ImageProvider(progressBitmap),
                         contentDescription = "Прогресс урока",
-                        modifier = GlanceModifier.size(48.dp)
+                        modifier = GlanceModifier.size(40.dp)
                     )
                 }
             }
@@ -221,7 +265,7 @@ private fun TopStatusCard(
                     text = status.nextSubject,
                     style = TextStyle(
                         color = TEXT_WHITE,
-                        fontSize = 18.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1
@@ -230,7 +274,7 @@ private fun TopStatusCard(
                     text = "До начала ${status.minutesUntilStart} мин",
                     style = TextStyle(
                         color = TEXT_GREEN,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     maxLines = 1
@@ -239,7 +283,7 @@ private fun TopStatusCard(
                     text = "До конца дня: ${status.timeUntilDayEnd}",
                     style = TextStyle(
                         color = TEXT_LIGHT_GRAY,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     ),
                     maxLines = 1
                 )
@@ -249,7 +293,7 @@ private fun TopStatusCard(
                 text = "Сегодня уроков нет",
                 style = TextStyle(
                     color = TEXT_WHITE,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 maxLines = 1
@@ -259,7 +303,7 @@ private fun TopStatusCard(
                 text = "Все уроки на сегодня завершены",
                 style = TextStyle(
                     color = TEXT_WHITE,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 maxLines = 1
@@ -271,31 +315,32 @@ private fun TopStatusCard(
 @Composable
 private fun MarksCard(
     marks: List<Mark>,
-    sessionExpired: Boolean
+    sessionExpired: Boolean,
+    openApp: Action,
+    modifier: GlanceModifier
 ) {
     Column(
-        modifier = GlanceModifier
-            .fillMaxWidth()
+        modifier = modifier
             .background(ImageProvider(R.drawable.rounded_card))
-            .padding(12.dp)
+            .padding(8.dp)
     ) {
         Text(
             text = "Оценки",
             style = TextStyle(
                 color = TEXT_LIGHT_GRAY,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             ),
             maxLines = 1
         )
-        Spacer(modifier = GlanceModifier.height(6.dp))
+        Spacer(modifier = GlanceModifier.height(2.dp))
 
         when {
             sessionExpired -> Text(
                 text = "Требуется вход",
                 style = TextStyle(
                     color = TEXT_WHITE,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 maxLines = 1
@@ -305,20 +350,18 @@ private fun MarksCard(
                 text = "Оценок пока нет",
                 style = TextStyle(
                     color = TEXT_LIGHT_GRAY,
-                    fontSize = 14.sp
+                    fontSize = 13.sp
                 ),
                 maxLines = 1
             )
 
-            else -> Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            else -> LazyColumn(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .defaultWeight()
             ) {
-                marks.forEachIndexed { index, mark ->
-                    if (index > 0) {
-                        Spacer(modifier = GlanceModifier.width(8.dp))
-                    }
-                    MarkItem(mark = mark)
+                items(marks) { mark ->
+                    MarkRow(mark = mark, openApp = openApp)
                 }
             }
         }
@@ -326,14 +369,21 @@ private fun MarksCard(
 }
 
 @Composable
-private fun MarkItem(mark: Mark) {
-    Column(
-        modifier = GlanceModifier.width(90.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun MarkRow(
+    mark: Mark,
+    openApp: Action
+) {
+    val dateText = LocalDate.ofEpochDay(mark.date).format(MARK_DATE_FORMATTER)
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .clickable(openApp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = GlanceModifier
-                .size(36.dp)
+                .size(24.dp)
                 .background(ImageProvider(R.drawable.circle_bg)),
             contentAlignment = Alignment.Center
         ) {
@@ -341,18 +391,18 @@ private fun MarkItem(mark: Mark) {
                 text = mark.value,
                 style = TextStyle(
                     color = TEXT_WHITE,
-                    fontSize = 16.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 maxLines = 1
             )
         }
-        Spacer(modifier = GlanceModifier.height(3.dp))
+        Spacer(modifier = GlanceModifier.width(6.dp))
         Text(
-            text = mark.subject,
+            text = "${mark.subject} — ${mark.value} · $dateText",
             style = TextStyle(
-                color = TEXT_LIGHT_GRAY,
-                fontSize = 10.sp
+                color = TEXT_WHITE,
+                fontSize = 12.sp
             ),
             maxLines = 1
         )

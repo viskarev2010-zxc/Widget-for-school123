@@ -38,7 +38,7 @@ app/src/main/java/com/example/widget/
 ├─ glance/      # ScheduleWidget (GlanceAppWidget) и ScheduleWidgetReceiver
 ├─ sync/        # MarksRepository, DiaryParser, DiaryCookieStore, исключения
 ├─ ui/          # ScheduleScreen, MarksDialog, LoginActivity, диалоги урока и звонков
-├─ util/        # ArcBitmap — кольцо прогресса в Bitmap с LruCache
+├─ util/        # ArcBitmap (кольцо прогресса), DotsBackground (фон в точку) — Bitmap + LruCache
 └─ worker/      # WidgetUpdateScheduler, MarksSyncScheduler и их воркеры/ресиверы
 ```
 
@@ -58,11 +58,14 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Виджет: дизайн
 
-- **Фон**: чёрный `#0D0D0D` с редкими белыми точками — `res/drawable/bg_dots.xml` (layer-list: solid + `<bitmap>` c `tileMode="repeat"` из `dot_pattern.xml`, точка 2dp, белый alpha ≈ 0.15).
+- **Фон**: чёрный `#0D0D0D` с редкими белыми точками (плитка 8dp, точка 2dp, белый alpha ≈ 0.15). XML `res/drawable/bg_dots.xml` (layer-list + `<bitmap tileMode="repeat">`) остаётся для превью/справочно, но в RemoteViews такой фон не отображался, поэтому в виджете он рендерится в `Bitmap` через `Canvas` (`util/DotsBackground.kt`) и передаётся как `ImageProvider(bitmap)`; `Bitmap` кэшируется в `LruCache` по размеру виджета (dp из `AppWidgetManager.getAppWidgetOptions`) и плотности экрана.
 - **Карточки**: овальные, `rounded_card.xml` — rectangle `#1A1A1A`, `corners radius="24dp"`; используются для верхней карточки статуса и нижней карточки оценок.
 - **Кольцо прогресса**: `Canvas.drawCircle` (трек) + `Canvas.drawArc` от −90°, `Paint.Cap.ROUND`, `ANTI_ALIAS_FLAG` → `Bitmap` → `ImageProvider(bitmap)` (`util/ArcBitmap.kt`); результат кэшируется в `LruCache` по размеру, проценту, толщине и цветам; цвета: трек `#333333`, прогресс `#4CAF50`.
-- **Круги оценок**: `circle_bg.xml` (oval `#2A2A2A`) 36dp + значение оценки и подпись предмета.
-- **Ограничение**: Glance не поддерживает `Canvas`, поэтому кольцо рисуется заранее в `Bitmap`, а не как Compose-элемент.
+- **Оценки**: показываются за сегодня и вчера (по `Mark.date`), максимум 6; `LazyColumn` (вертикальная прокрутка) внутри нижней карточки; строка вида «География — 3 · 22.12» с кругом `circle_bg.xml` (oval `#2A2A2A`).
+- **Прокрутка**: в Glance горизонтальной прокрутки (`LazyRow`) нет, а горизонтальный свайп на рабочем столе зарезервирован системой, поэтому список оценок прокручивается только вертикально (`LazyColumn`); верхняя карточка урока остаётся фиксированной.
+- **Дата выставления**: `DiaryParser` берёт дату из скобок в `?show=home` (например `(22.12)`) и трактует её как дату выставления — это приближение (фактически дата урока/записи). Точная дата выставления есть в дневнике `/journal-app/u.{studentId}/week.0` в `i.item-mark-info[date="2026-12-22"]`; парсинг дневника пока не добавлен. Если нужна точность — вернуть загрузку недели дневника и сопоставление по предмету/оценке/дате.
+- **Размер**: 4×3 (`schedule_widget_info.xml`: `minWidth 250dp`, `minHeight 180dp`, `targetCellWidth 4`, `targetCellHeight 3`, `minResizeWidth 180dp`, `minResizeHeight 110dp`) — 4×2 не вмещает две карточки; при 4×3 список оценок прокручивается.
+- **Ограничение**: Glance не поддерживает `Canvas`, поэтому кольцо и фон рисуются заранее в `Bitmap`, а не как Compose-элементы.
 - **Ограничение**: `GlanceModifier.cornerRadius` работает только на API 31+, поэтому скругления сделаны через Shape Drawable (`minSdk = 24`).
 
 ## Ручной чек-лист проверки виджета
@@ -72,7 +75,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 3. Проверить фон: чёрный с белыми точками (не сплошной).
 4. Проверить овальную карточку текущего урока: название, «осталось N мин», следующий урок.
 5. Проверить кольцо прогресса справа: зелёная дуга, 100% — полная окружность, 50% — половина.
-6. Проверить нижнюю карточку оценок: круги с оценками, подписи предметов.
+6. Проверить нижнюю карточку оценок: оценки за сегодня/вчера (до 6), круг с оценкой, строка «Предмет — оценка · дд.мм»; список прокручивается вертикально.
 7. Проверить состояния: «Перемена», «Уроков нет», «Уроки закончились».
 8. Проверить `sessionExpired` → текст «Требуется вход».
 9. Проверить, что виджет обновляется при смене урока (AlarmManager) и после синка оценок (`MarksSyncWorker`).
