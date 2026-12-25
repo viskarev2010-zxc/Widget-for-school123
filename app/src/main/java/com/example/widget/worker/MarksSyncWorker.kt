@@ -17,6 +17,7 @@ class MarksSyncWorker(
         val result = MarksRepository.syncMarks(applicationContext)
         if (result.isSuccess) {
             runCatching { ScheduleWidget().updateAll(applicationContext) }
+            runCatching { NextLessonNotification.update(applicationContext) }
         }
         val error = result.exceptionOrNull()
         return when {

@@ -1,5 +1,6 @@
 package com.example.widget.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -59,6 +60,7 @@ import com.example.widget.sync.HttpException
 import com.example.widget.sync.MarksRepository
 import com.example.widget.sync.SessionExpiredException
 import com.example.widget.worker.MarksSyncScheduler
+import com.example.widget.worker.NextLessonNotification
 import com.example.widget.worker.WidgetUpdateScheduler
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -119,6 +121,7 @@ fun ScheduleScreen() {
             lastSyncMillis = MarksRepository.lastSyncTime(appContext)
             marksMessage = if (loaded.isEmpty()) "Оценок нет" else "Загружено оценок: ${loaded.size}"
             runCatching { ScheduleWidget().updateAll(appContext) }
+            runCatching { NextLessonNotification.update(appContext) }
             WidgetUpdateScheduler.scheduleNext(appContext)
         }.onFailure { error ->
             marksMessageIsError = true
@@ -139,6 +142,19 @@ fun ScheduleScreen() {
                 marksMessage = "Вход сохранён, загружаем оценки…"
                 syncMarksAndWidget()
             }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    // Android 13+: запрашиваем POST_NOTIFICATIONS один раз при первом запуске,
+    // чтобы уведомление «Следующий урок» могло показываться на экране блокировки.
+    LaunchedEffect(Unit) {
+        if (NextLessonNotification.shouldRequestPermission(appContext)) {
+            NextLessonNotification.markPermissionRequested(appContext)
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -376,5 +392,6 @@ private fun LessonCard(
 
 private suspend fun syncWidget(context: Context) {
     runCatching { ScheduleWidget().updateAll(context) }
+    runCatching { NextLessonNotification.update(context) }
     WidgetUpdateScheduler.scheduleNext(context)
 }

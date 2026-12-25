@@ -23,8 +23,10 @@ class WidgetUpdateWorker(
         } catch (_: Throwable) {
             success = false
         } finally {
-            // Следующий минутный будильник ставим в любом случае,
-            // чтобы цепочка обновлений не обрывалась при ошибке/офлайне.
+            // Уведомление на экране блокировки и следующий минутный будильник
+            // ставим в любом случае, чтобы цепочка обновлений не обрывалась
+            // при ошибке/офлайне.
+            runCatching { NextLessonNotification.update(applicationContext) }
             WidgetUpdateScheduler.scheduleNext(applicationContext)
         }
         return if (success) Result.success() else Result.retry()
