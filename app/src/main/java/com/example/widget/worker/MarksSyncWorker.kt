@@ -7,6 +7,7 @@ import androidx.work.WorkerParameters
 import com.example.widget.glance.ScheduleWidget
 import com.example.widget.sync.MarksRepository
 import com.example.widget.sync.SessionExpiredException
+import kotlinx.coroutines.CancellationException
 
 class MarksSyncWorker(
     appContext: Context,
@@ -16,8 +17,20 @@ class MarksSyncWorker(
     override suspend fun doWork(): Result {
         val result = MarksRepository.syncMarks(applicationContext)
         if (result.isSuccess) {
-            runCatching { ScheduleWidget().updateAll(applicationContext) }
-            runCatching { NextLessonNotification.update(applicationContext) }
+            try {
+                ScheduleWidget().updateAll(applicationContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Ошибка обновления виджета не должна ломать синхронизацию оценок.
+            }
+            try {
+                NextLessonNotification.update(applicationContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Ошибка уведомления не должна ломать синхронизацию оценок.
+            }
         }
         val error = result.exceptionOrNull()
         return when {

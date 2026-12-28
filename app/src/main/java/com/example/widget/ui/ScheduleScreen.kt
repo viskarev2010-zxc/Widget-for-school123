@@ -62,6 +62,7 @@ import com.example.widget.sync.SessionExpiredException
 import com.example.widget.worker.MarksSyncScheduler
 import com.example.widget.worker.NextLessonNotification
 import com.example.widget.worker.WidgetUpdateScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -120,8 +121,20 @@ fun ScheduleScreen() {
             marksMessageIsError = false
             lastSyncMillis = MarksRepository.lastSyncTime(appContext)
             marksMessage = if (loaded.isEmpty()) "Оценок нет" else "Загружено оценок: ${loaded.size}"
-            runCatching { ScheduleWidget().updateAll(appContext) }
-            runCatching { NextLessonNotification.update(appContext) }
+            try {
+                ScheduleWidget().updateAll(appContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Ошибка виджета не должна ломать обработку результата синка.
+            }
+            try {
+                NextLessonNotification.update(appContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Ошибка уведомления не должна ломать обработку результата синка.
+            }
             WidgetUpdateScheduler.scheduleNext(appContext)
         }.onFailure { error ->
             marksMessageIsError = true
@@ -391,7 +404,19 @@ private fun LessonCard(
 }
 
 private suspend fun syncWidget(context: Context) {
-    runCatching { ScheduleWidget().updateAll(context) }
-    runCatching { NextLessonNotification.update(context) }
+    try {
+        ScheduleWidget().updateAll(context)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        // Ошибка виджета не должна мешать уведомлению и перепланированию.
+    }
+    try {
+        NextLessonNotification.update(context)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        // Ошибка уведомления не должна мешать перепланированию.
+    }
     WidgetUpdateScheduler.scheduleNext(context)
 }

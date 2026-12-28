@@ -3,6 +3,7 @@ package com.example.widget.sync
 import android.content.Context
 import com.example.widget.data.AppDatabase
 import com.example.widget.data.Mark
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -61,6 +62,8 @@ object MarksRepository {
                     .apply()
 
                 return@withContext Result.success(marks)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionExpiredException) {
                 prefs(appContext).edit().putString(KEY_LAST_ERROR, e.message).apply()
                 return@withContext Result.failure(e)
