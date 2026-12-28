@@ -15,8 +15,17 @@ Android-приложение для ведения школьного распи
   - клик по виджету открывает приложение.
 - Автоматическое обновление виджета: точный AlarmManager-таймер на следующую минуту, WorkManager-задача и периодическая страховка раз в 15 минут; перепланирование после перезагрузки устройства.
 - Мгновенная синхронизация виджета при любом изменении расписания.
-- Оценки из дневника edu.gounn.ru (РГИС НОП): вход через ЕСИА в WebView, сохранение cookie, парсинг `?show=home` (jsoup), фоновое обновление WorkManager раз в 15 минут, показ последних оценок с подписью предмета в виджете.
+- Оценки из дневника edu.gounn.ru (РГИС НОП): вход через ЕСИА в WebView, сохранение cookie в `EncryptedSharedPreferences`, парсинг `?show=home` (jsoup), фоновое обновление WorkManager раз в 15 минут, показ последних оценок с подписью предмета в виджете.
 - Синхронизация оценок: timeout, 3 попытки с exponential backoff, обработка истёкшей сессии, кэширование последних успешных данных в Room.
+
+## Безопасность и качество кода
+
+- Cookie ЕСИА хранятся в `EncryptedSharedPreferences` (`diary_secure_prefs`, ключ в Android Keystore); старые cookie из открытого `diary_prefs` переносятся при первом обращении и удаляются оттуда.
+- `diary_prefs.xml`, `diary_secure_prefs.xml` и `schedule.db` (включая `-shm`/`-wal`) исключены из облачного бэкапа и переноса на новое устройство (`backup_rules.xml`, `data_extraction_rules.xml`).
+- Общие константы: `DiaryContract` (URL), `PrefsKeys` (имена prefs и ключи), `WorkConstants` (unique names, 15 мин, backoff 30 с), `TimeUtils` (парсинг/формат `HH:mm`), `ScheduleRefresh` (обновление виджета и уведомления).
+- `CancellationException` в воркерах и репозитории пробрасывается (не превращается в `retry`); ошибки фоновых обновлений логируются через `Log.w` без cookie и персональных данных.
+- Длинные функции разбиты на приватные composable/helper'ы (`ScheduleContent`, `CurrentLessonSection`, `BreakSection`, `loadWidgetData`, `DiaryHttpClient`, `DiarySyncState`).
+- Unit-тесты (41): `ScheduleStatusCalculatorTest` (4 состояния, выходной, пустой список, границы урока, некорректное время), `DiaryParserTest` (включая пустой HTML, отсутствие аккордеонов, некорректные даты, fallback без `<b>`), `NextLessonNotificationTest` (пустой список, некорректное время, ровно начало урока), `TimeValidationTest`, `ArcBitmapTest`, `DotsBackgroundTest`, `WidgetUpdateSchedulerTest`.
 
 ## Стек
 
@@ -26,6 +35,7 @@ Android-приложение для ведения школьного распи
 - WorkManager 2.11.2
 - AGP 9.5.3, Kotlin 2.2.10, minSdk 24, compileSdk 37
 - Jsoup 1.24.1 (парсинг HTML дневника)
+- security-crypto 1.1.0-alpha06 (`EncryptedSharedPreferences` для cookie ЕСИА)
 - Core library desugaring (`java.time` на API 24+)
 
 ## Структура
@@ -33,13 +43,13 @@ Android-приложение для ведения школьного распи
 ```
 app/src/main/java/com/example/widget/
 ├─ MainActivity.kt
-├─ data/        # Room: BellSlot, DaySchedule, Lesson, ScheduleDao, AppDatabase, шаблон звонков
+├─ data/        # Room: BellSlot, DaySchedule, Lesson, ScheduleDao, AppDatabase, шаблон звонков, PrefsKeys
 ├─ domain/      # ScheduleStatusCalculator — расчёт состояния для виджета
 ├─ glance/      # ScheduleWidget (GlanceAppWidget) и ScheduleWidgetReceiver
-├─ sync/        # MarksRepository, DiaryParser, DiaryCookieStore, исключения
-├─ ui/          # ScheduleScreen, MarksDialog, LoginActivity, диалоги урока и звонков
-├─ util/        # ArcBitmap (кольцо прогресса), DotsBackground (фон в точку) — Bitmap + LruCache
-└─ worker/      # WidgetUpdateScheduler, MarksSyncScheduler и их воркеры/ресиверы
+├─ sync/        # MarksRepository, DiaryHttpClient, DiarySyncState, DiaryContract, DiaryParser, DiaryCookieStore, исключения
+├─ ui/          # ScheduleScreen, MarksDialog, LoginActivity, диалоги урока и звонков, TimeValidation
+├─ util/        # ArcBitmap, DotsBackground (Bitmap + LruCache), TimeUtils (HH:mm)
+└─ worker/      # WidgetUpdateScheduler, MarksSyncScheduler, ScheduleRefresh, WorkConstants, воркеры/ресиверы, NextLessonNotification
 ```
 
 ## Сборка

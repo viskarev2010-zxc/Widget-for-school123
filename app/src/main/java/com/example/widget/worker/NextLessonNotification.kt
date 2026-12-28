@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -16,9 +17,10 @@ import com.example.widget.MainActivity
 import com.example.widget.R
 import com.example.widget.data.AppDatabase
 import com.example.widget.data.Lesson
+import com.example.widget.data.PrefsKeys
+import com.example.widget.util.TimeUtils
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 /**
  * Постоянное уведомление для экрана блокировки:
@@ -37,10 +39,7 @@ object NextLessonNotification {
     private const val LEGACY_CHANNEL_ID = "next_lesson_channel"
     private const val CHANNEL_NAME = "Следующий урок"
     internal const val NOTIFICATION_ID = 2001
-    private const val PREFS_NAME = "notification_prefs"
-    private const val KEY_PERMISSION_ASKED = "post_notifications_asked"
-
-    private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private const val TAG = "NextLessonNotification"
 
     /**
      * Следующий урок на сегодня: первый урок, время начала которого ещё не наступило.
@@ -54,7 +53,7 @@ object NextLessonNotification {
         if (isDayOff) return null
         return lessons
             .mapNotNull { lesson ->
-                val start = parseTime(lesson.startTime) ?: return@mapNotNull null
+                val start = TimeUtils.parseTimeOrNull(lesson.startTime) ?: return@mapNotNull null
                 if (start.isAfter(now)) start to lesson else null
             }
             .minByOrNull { it.first }
@@ -102,8 +101,10 @@ object NextLessonNotification {
         val text = "Следующий урок: ${lesson.subject} в $time"
         val notification = buildNotification(context, text)
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            Log.w(TAG, "Не удалось показать уведомление", e)
         }
     }
 
@@ -138,8 +139,10 @@ object NextLessonNotification {
     }
 
     fun cancel(context: Context) {
-        runCatching {
+        try {
             NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
+        } catch (e: Exception) {
+            Log.w(TAG, "Не удалось скрыть уведомление", e)
         }
     }
 
@@ -177,23 +180,16 @@ object NextLessonNotification {
         ) {
             return false
         }
-        return !prefs(context).getBoolean(KEY_PERMISSION_ASKED, false)
+        return !prefs(context).getBoolean(PrefsKeys.KEY_PERMISSION_ASKED, false)
     }
 
     fun markPermissionRequested(context: Context) {
-        prefs(context).edit().putBoolean(KEY_PERMISSION_ASKED, true).apply()
+        prefs(context).edit().putBoolean(PrefsKeys.KEY_PERMISSION_ASKED, true).apply()
     }
 
     private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    private fun parseTime(value: String): LocalTime? =
-        try {
-            LocalTime.parse(value.trim(), TIME_FORMATTER)
-        } catch (_: Exception) {
-            null
-        }
+        context.applicationContext.getSharedPreferences(PrefsKeys.NOTIFICATION_PREFS, Context.MODE_PRIVATE)
 
     private fun formatStartTime(value: String): String =
-        parseTime(value)?.format(TIME_FORMATTER) ?: value.trim()
+        TimeUtils.formatTimeOrOriginal(value)
 }

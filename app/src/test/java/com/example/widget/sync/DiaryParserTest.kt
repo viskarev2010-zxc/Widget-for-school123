@@ -74,4 +74,64 @@ class DiaryParserTest {
         assertTrue(DiaryParser.isServerUnavailable("<h1>Сервис недоступен</h1>"))
         assertFalse(DiaryParser.isServerUnavailable(sampleHtml))
     }
+
+    @Test
+    fun `empty html and page without accordions return empty list`() {
+        val today = LocalDate.of(2026, 12, 24)
+        assertTrue(DiaryParser.parseMarks("", today).isEmpty())
+        assertTrue(DiaryParser.parseMarks("<html><body><div>Нет списка</div></body></html>", today).isEmpty())
+        assertTrue(
+            DiaryParser.parseMarks(
+                "<ul class=\"ej-accordions\"></ul>",
+                today
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun `mark without bold tag falls back to text before parenthesis`() {
+        val html = """
+            <ul class="ej-accordions">
+              <li class="ej-accordion">
+                <div class="ej-accordion__title">География</div>
+                <div class="ej-accordion__content">
+                  <span class="nobr">4(05.12)</span>
+                </div>
+              </li>
+            </ul>
+        """.trimIndent()
+
+        val marks = DiaryParser.parseMarks(html, LocalDate.of(2026, 12, 24))
+        assertEquals(1, marks.size)
+        assertEquals("География", marks.single().subject)
+        assertEquals("4", marks.single().value)
+        assertEquals(LocalDate.of(2026, 12, 5).toEpochDay(), marks.single().date)
+    }
+
+    @Test
+    fun `invalid dates and empty subject are skipped`() {
+        val html = """
+            <ul class="ej-accordions">
+              <li class="ej-accordion">
+                <div class="ej-accordion__title">Математика</div>
+                <div class="ej-accordion__content">
+                  <span class="nobr"><span><b>5</b></span>(31.02)</span>
+                  <span class="nobr"><span><b>4</b></span>(00.12)</span>
+                  <span class="nobr"><span><b>3</b></span>(01.13)</span>
+                  <span class="nobr"><span><b>2</b></span>(10.12)</span>
+                </div>
+              </li>
+              <li class="ej-accordion">
+                <div class="ej-accordion__title">   </div>
+                <div class="ej-accordion__content">
+                  <span class="nobr"><span><b>5</b></span>(10.12)</span>
+                </div>
+              </li>
+            </ul>
+        """.trimIndent()
+
+        val marks = DiaryParser.parseMarks(html, LocalDate.of(2026, 12, 24))
+        assertEquals(1, marks.size)
+        assertEquals("2", marks.single().value)
+    }
 }

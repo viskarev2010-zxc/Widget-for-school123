@@ -16,17 +16,24 @@ import java.util.concurrent.TimeUnit
  */
 object MarksSyncScheduler {
 
-    private const val PERIODIC_NAME = "marks_sync_periodic"
-    private const val ONE_TIME_NAME = "marks_sync_now"
+    private const val PERIODIC_NAME = WorkConstants.MARKS_PERIODIC_NAME
+    private const val ONE_TIME_NAME = WorkConstants.MARKS_ONE_TIME_NAME
 
     private val networkConstraints = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
     fun schedulePeriodic(context: Context) {
-        val request = PeriodicWorkRequestBuilder<MarksSyncWorker>(15, TimeUnit.MINUTES)
+        val request = PeriodicWorkRequestBuilder<MarksSyncWorker>(
+            WorkConstants.UPDATE_PERIOD_MINUTES,
+            TimeUnit.MINUTES
+        )
             .setConstraints(networkConstraints)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setBackoffCriteria(
+                BackoffPolicy.EXPONENTIAL,
+                WorkConstants.BACKOFF_SECONDS,
+                TimeUnit.SECONDS
+            )
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
             PERIODIC_NAME,
@@ -38,7 +45,11 @@ object MarksSyncScheduler {
     fun syncNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<MarksSyncWorker>()
             .setConstraints(networkConstraints)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setBackoffCriteria(
+                BackoffPolicy.EXPONENTIAL,
+                WorkConstants.BACKOFF_SECONDS,
+                TimeUnit.SECONDS
+            )
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             ONE_TIME_NAME,

@@ -48,21 +48,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.glance.appwidget.updateAll
 import com.example.widget.data.AppDatabase
 import com.example.widget.data.DEFAULT_BELL_SLOTS
 import com.example.widget.data.DaySchedule
 import com.example.widget.data.Lesson
 import com.example.widget.data.ScheduleDao
-import com.example.widget.glance.ScheduleWidget
 import com.example.widget.sync.DiaryCookieStore
 import com.example.widget.sync.HttpException
 import com.example.widget.sync.MarksRepository
 import com.example.widget.sync.SessionExpiredException
 import com.example.widget.worker.MarksSyncScheduler
 import com.example.widget.worker.NextLessonNotification
+import com.example.widget.worker.ScheduleRefresh
 import com.example.widget.worker.WidgetUpdateScheduler
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -121,20 +119,7 @@ fun ScheduleScreen() {
             marksMessageIsError = false
             lastSyncMillis = MarksRepository.lastSyncTime(appContext)
             marksMessage = if (loaded.isEmpty()) "Оценок нет" else "Загружено оценок: ${loaded.size}"
-            try {
-                ScheduleWidget().updateAll(appContext)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // Ошибка виджета не должна ломать обработку результата синка.
-            }
-            try {
-                NextLessonNotification.update(appContext)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // Ошибка уведомления не должна ломать обработку результата синка.
-            }
+            ScheduleRefresh.refreshWidgetAndNotification(appContext)
             WidgetUpdateScheduler.scheduleNext(appContext)
         }.onFailure { error ->
             marksMessageIsError = true
@@ -174,98 +159,30 @@ fun ScheduleScreen() {
     val isDayOff = daySchedule?.isDayOff == true
     val nextLessonNumber = (lessons.maxOfOrNull { it.lessonNumber } ?: 0) + 1
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Расписание") },
-                actions = {
-                    TextButton(onClick = { showMarks = true }) {
-                        Text("Оценки")
-                    }
-                    TextButton(onClick = { showBellSlots = true }) {
-                        Text("Звонки")
-                    }
-                }
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showAddLesson = true },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Добавить урок") }
-            )
-        }
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DAY_LABELS.forEachIndexed { index, label ->
-                        val day = index + 1
-                        FilterChip(
-                            selected = selectedDay == day,
-                            onClick = { selectedDay = day },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-
-            item {
-                DayOffCard(
-                    isDayOff = isDayOff,
-                    onToggle = { checked ->
-                        scope.launch {
-                            dao.insertDaySchedule(
-                                DaySchedule(dayOfWeek = selectedDay, isDayOff = checked)
-                            )
-                            syncWidget(appContext)
-                        }
-                    }
+    ScheduleContent(
+        selectedDay = selectedDay,
+        isDayOff = isDayOff,
+        lessons = lessons,
+        onSelectDay = { selectedDay = it },
+        onToggleDayOff = { checked ->
+            scope.launch {
+                dao.insertDaySchedule(
+                    DaySchedule(dayOfWeek = selectedDay, isDayOff = checked)
                 )
+                syncWidget(appContext)
             }
-
-            if (isDayOff) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Сегодня уроков нет",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            } else {
-                items(lessons, key = { it.id }) { lesson ->
-                    LessonCard(
-                        lesson = lesson,
-                        onEdit = { editingLesson = lesson },
-                        onDelete = {
-                            scope.launch {
-                                dao.deleteLesson(lesson)
-                                syncWidget(appContext)
-                            }
-                        }
-                    )
-                }
+        },
+        onEditLesson = { editingLesson = it },
+        onDeleteLesson = { lesson ->
+            scope.launch {
+                dao.deleteLesson(lesson)
+                syncWidget(appContext)
             }
-        }
-    }
+        },
+        onShowMarks = { showMarks = true },
+        onShowBellSlots = { showBellSlots = true },
+        onAddLesson = { showAddLesson = true }
+    )
 
     if (showMarks) {
         MarksDialog(
@@ -330,6 +247,118 @@ fun ScheduleScreen() {
                     syncWidget(appContext)
                 }
             }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScheduleContent(
+    selectedDay: Int,
+    isDayOff: Boolean,
+    lessons: List<Lesson>,
+    onSelectDay: (Int) -> Unit,
+    onToggleDayOff: (Boolean) -> Unit,
+    onEditLesson: (Lesson) -> Unit,
+    onDeleteLesson: (Lesson) -> Unit,
+    onShowMarks: () -> Unit,
+    onShowBellSlots: () -> Unit,
+    onAddLesson: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Расписание") },
+                actions = {
+                    TextButton(onClick = onShowMarks) {
+                        Text("Оценки")
+                    }
+                    TextButton(onClick = onShowBellSlots) {
+                        Text("Звонки")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onAddLesson,
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("Добавить урок") }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                DayChipsRow(
+                    selectedDay = selectedDay,
+                    onSelectDay = onSelectDay
+                )
+            }
+
+            item {
+                DayOffCard(
+                    isDayOff = isDayOff,
+                    onToggle = onToggleDayOff
+                )
+            }
+
+            if (isDayOff) {
+                item {
+                    DayOffEmptyState()
+                }
+            } else {
+                items(lessons, key = { it.id }) { lesson ->
+                    LessonCard(
+                        lesson = lesson,
+                        onEdit = { onEditLesson(lesson) },
+                        onDelete = { onDeleteLesson(lesson) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayChipsRow(
+    selectedDay: Int,
+    onSelectDay: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        DAY_LABELS.forEachIndexed { index, label ->
+            val day = index + 1
+            FilterChip(
+                selected = selectedDay == day,
+                onClick = { onSelectDay(day) },
+                label = { Text(label) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DayOffEmptyState() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Сегодня уроков нет",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -404,19 +433,6 @@ private fun LessonCard(
 }
 
 private suspend fun syncWidget(context: Context) {
-    try {
-        ScheduleWidget().updateAll(context)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Throwable) {
-        // Ошибка виджета не должна мешать уведомлению и перепланированию.
-    }
-    try {
-        NextLessonNotification.update(context)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Throwable) {
-        // Ошибка уведомления не должна мешать перепланированию.
-    }
+    ScheduleRefresh.refreshWidgetAndNotification(context)
     WidgetUpdateScheduler.scheduleNext(context)
 }

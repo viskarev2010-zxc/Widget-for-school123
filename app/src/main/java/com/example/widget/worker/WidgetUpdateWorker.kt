@@ -1,6 +1,7 @@
 package com.example.widget.worker
 
 import android.content.Context
+import android.util.Log
 import androidx.glance.appwidget.updateAll
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -23,7 +24,8 @@ class WidgetUpdateWorker(
             success = true
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            Log.w(TAG, "Не удалось обновить виджет", e)
             success = false
         } finally {
             // Уведомление на экране блокировки и следующий минутный будильник
@@ -31,15 +33,17 @@ class WidgetUpdateWorker(
             // при ошибке/офлайне.
             var cancellation: CancellationException? = null
             try {
-                NextLessonNotification.update(applicationContext)
+                ScheduleRefresh.refreshNotification(applicationContext)
             } catch (e: CancellationException) {
                 cancellation = e
-            } catch (_: Throwable) {
-                // Ошибка уведомления не должна мешать перепланированию.
             }
             WidgetUpdateScheduler.scheduleNext(applicationContext)
             cancellation?.let { throw it }
         }
         return if (success) Result.success() else Result.retry()
+    }
+
+    private companion object {
+        const val TAG = "WidgetUpdateWorker"
     }
 }

@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import com.example.widget.sync.DiaryContract
 import com.example.widget.sync.DiaryCookieStore
 
 /**
@@ -27,7 +28,7 @@ class LoginActivity : ComponentActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = WebViewClient()
-            loadUrl(MARKS_URL)
+            loadUrl(DiaryContract.MARKS_URL)
         }
 
         val root = LinearLayout(this).apply {
@@ -63,9 +64,5 @@ class LoginActivity : ComponentActivity() {
                 Toast.makeText(this, "Вход не выполнен: cookie не найдены", Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    private companion object {
-        const val MARKS_URL = "https://edu.gounn.ru/?show=home"
     }
 }

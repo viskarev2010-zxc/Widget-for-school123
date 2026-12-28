@@ -1,17 +1,15 @@
 package com.example.widget.domain
 
 import com.example.widget.data.Lesson
+import com.example.widget.util.TimeUtils
 import java.time.Duration
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 /**
  * Рассчитывает состояние виджета по урокам на текущий день.
  * Время уроков хранится в формате "HH:mm" (например, "08:30").
  */
 object ScheduleStatusCalculator {
-
-    private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     sealed interface ScheduleStatus {
         data class LessonInProgress(
@@ -41,8 +39,8 @@ object ScheduleStatusCalculator {
         if (isDayOff) return ScheduleStatus.NoLessonsToday
 
         val parsed = lessons.mapNotNull { lesson ->
-            val start = parseTime(lesson.startTime)
-            val end = parseTime(lesson.endTime)
+            val start = TimeUtils.parseTimeOrNull(lesson.startTime)
+            val end = TimeUtils.parseTimeOrNull(lesson.endTime)
             if (start != null && end != null && end.isAfter(start)) {
                 TimedLesson(lesson, start, end)
             } else {
@@ -88,13 +86,6 @@ object ScheduleStatusCalculator {
         val start: LocalTime,
         val end: LocalTime
     )
-
-    private fun parseTime(value: String): LocalTime? =
-        try {
-            LocalTime.parse(value.trim(), TIME_FORMATTER)
-        } catch (_: Exception) {
-            null
-        }
 
     private fun ceilMinutes(duration: Duration): Int {
         val seconds = duration.seconds

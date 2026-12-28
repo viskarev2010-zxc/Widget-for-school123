@@ -48,9 +48,19 @@ import com.example.widget.sync.DiaryCookieStore
 import com.example.widget.sync.MarksRepository
 import com.example.widget.util.ArcBitmap
 import com.example.widget.util.DotsBackground
+import com.example.widget.util.TimeUtils
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+
+private const val RING_SIZE_DP = 40f
+private const val RING_STROKE_DP = 4f
+private const val RING_TRACK_COLOR = 0xFF333333.toInt()
+private const val ACCENT_GREEN = 0xFF4CAF50
+private const val MAX_MARKS = 6
+// 4×3: fallback-размер, если launcher не отдал OPTION_APPWIDGET_MIN_WIDTH/HEIGHT.
+private const val DEFAULT_WIDTH_DP = 250
+private const val DEFAULT_HEIGHT_DP = 180
 
 /**
  * Виджет расписания и оценок.
@@ -60,6 +70,31 @@ import java.time.format.DateTimeFormatter
 class ScheduleWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val data = loadWidgetData(context, id)
+        provideContent {
+            GlanceTheme {
+                ScheduleWidgetContent(
+                    status = data.status,
+                    timeText = data.timeText,
+                    progressBitmap = data.progressBitmap,
+                    backgroundBitmap = data.backgroundBitmap,
+                    marks = data.marks,
+                    sessionExpired = data.sessionExpired
+                )
+            }
+        }
+    }
+
+    private data class WidgetData(
+        val status: ScheduleStatus,
+        val timeText: String,
+        val progressBitmap: Bitmap?,
+        val backgroundBitmap: Bitmap,
+        val marks: List<Mark>,
+        val sessionExpired: Boolean
+    )
+
+    private suspend fun loadWidgetData(context: Context, id: GlanceId): WidgetData {
         val now = LocalTime.now()
         val today = LocalDate.now()
         val dayOfWeek = today.dayOfWeek.value
@@ -73,7 +108,7 @@ class ScheduleWidget : GlanceAppWidget() {
             isDayOff = daySchedule?.isDayOff ?: false,
             now = now
         )
-        val timeText = now.format(TIME_FORMATTER)
+        val timeText = TimeUtils.formatTime(now)
 
         // Последние 6 оценок без фильтра по дате; список вертикально прокручивается (LazyColumn).
         val marks = database.markDao().getLatest(MAX_MARKS)
@@ -87,7 +122,7 @@ class ScheduleWidget : GlanceAppWidget() {
                 progress = status.progress,
                 strokeWidthPx = RING_STROKE_DP * density,
                 trackColor = RING_TRACK_COLOR,
-                progressColor = RING_PROGRESS_COLOR
+                progressColor = ACCENT_GREEN.toInt()
             )
         } else {
             null
@@ -100,18 +135,14 @@ class ScheduleWidget : GlanceAppWidget() {
             density = density
         )
 
-        provideContent {
-            GlanceTheme {
-                ScheduleWidgetContent(
-                    status = status,
-                    timeText = timeText,
-                    progressBitmap = progressBitmap,
-                    backgroundBitmap = backgroundBitmap,
-                    marks = marks,
-                    sessionExpired = sessionExpired
-                )
-            }
-        }
+        return WidgetData(
+            status = status,
+            timeText = timeText,
+            progressBitmap = progressBitmap,
+            backgroundBitmap = backgroundBitmap,
+            marks = marks,
+            sessionExpired = sessionExpired
+        )
     }
 
     private fun widgetSizeDp(context: Context, id: GlanceId): Pair<Int, Int> {
@@ -124,24 +155,12 @@ class ScheduleWidget : GlanceAppWidget() {
         }
         return DEFAULT_WIDTH_DP to DEFAULT_HEIGHT_DP
     }
-
-    private companion object {
-        val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        const val RING_SIZE_DP = 40f
-        const val RING_STROKE_DP = 4f
-        const val RING_TRACK_COLOR = 0xFF333333.toInt()
-        const val RING_PROGRESS_COLOR = 0xFF4CAF50.toInt()
-        const val MAX_MARKS = 6
-        // 4×3: fallback-размер, если launcher не отдал OPTION_APPWIDGET_MIN_WIDTH/HEIGHT.
-        const val DEFAULT_WIDTH_DP = 250
-        const val DEFAULT_HEIGHT_DP = 180
-    }
 }
 
 private val MARK_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM")
 private val TEXT_WHITE = ColorProvider(Color(0xFFFFFFFF))
 private val TEXT_LIGHT_GRAY = ColorProvider(Color(0xFFB3B3B3))
-private val TEXT_GREEN = ColorProvider(Color(0xFF4CAF50))
+private val TEXT_GREEN = ColorProvider(Color(ACCENT_GREEN))
 
 @Composable
 private fun ScheduleWidgetContent(
@@ -209,71 +228,45 @@ private fun TopStatusCard(
         Spacer(modifier = GlanceModifier.height(2.dp))
 
         when (status) {
-            is ScheduleStatus.LessonInProgress -> Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = status.subject,
-                        style = TextStyle(
-                            color = TEXT_WHITE,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "Осталось ${status.minutesLeft} мин",
-                        style = TextStyle(
-                            color = TEXT_GREEN,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        maxLines = 1
-                    )
-                    if (status.nextSubject != null && status.nextStartTime != null) {
-                        Text(
-                            text = "Следующий: ${status.nextSubject} в ${status.nextStartTime}",
-                            style = TextStyle(
-                                color = TEXT_LIGHT_GRAY,
-                                fontSize = 10.sp
-                            ),
-                            maxLines = 1
-                        )
-                    }
-                }
-                if (progressBitmap != null) {
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-                    Image(
-                        provider = ImageProvider(progressBitmap),
-                        contentDescription = "Прогресс урока",
-                        modifier = GlanceModifier.size(40.dp)
-                    )
-                }
-            }
+            is ScheduleStatus.LessonInProgress -> CurrentLessonSection(status, progressBitmap)
+            is ScheduleStatus.Break -> BreakSection(status)
+            ScheduleStatus.NoLessonsToday -> StatusMessageSection("Сегодня уроков нет")
+            ScheduleStatus.LessonsFinished -> StatusMessageSection("Все уроки на сегодня завершены")
+        }
+    }
+}
 
-            is ScheduleStatus.Break -> Column(modifier = GlanceModifier.fillMaxWidth()) {
+@Composable
+private fun CurrentLessonSection(
+    status: ScheduleStatus.LessonInProgress,
+    progressBitmap: Bitmap?
+) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = GlanceModifier.defaultWeight()) {
+            Text(
+                text = status.subject,
+                style = TextStyle(
+                    color = TEXT_WHITE,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = "Осталось ${status.minutesLeft} мин",
+                style = TextStyle(
+                    color = TEXT_GREEN,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                maxLines = 1
+            )
+            if (status.nextSubject != null && status.nextStartTime != null) {
                 Text(
-                    text = status.nextSubject,
-                    style = TextStyle(
-                        color = TEXT_WHITE,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1
-                )
-                Text(
-                    text = "До начала ${status.minutesUntilStart} мин",
-                    style = TextStyle(
-                        color = TEXT_GREEN,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    maxLines = 1
-                )
-                Text(
-                    text = "До конца дня: ${status.timeUntilDayEnd}",
+                    text = "Следующий: ${status.nextSubject} в ${status.nextStartTime}",
                     style = TextStyle(
                         color = TEXT_LIGHT_GRAY,
                         fontSize = 10.sp
@@ -281,28 +274,61 @@ private fun TopStatusCard(
                     maxLines = 1
                 )
             }
-
-            ScheduleStatus.NoLessonsToday -> Text(
-                text = "Сегодня уроков нет",
-                style = TextStyle(
-                    color = TEXT_WHITE,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                maxLines = 1
-            )
-
-            ScheduleStatus.LessonsFinished -> Text(
-                text = "Все уроки на сегодня завершены",
-                style = TextStyle(
-                    color = TEXT_WHITE,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                maxLines = 1
+        }
+        if (progressBitmap != null) {
+            Spacer(modifier = GlanceModifier.width(6.dp))
+            Image(
+                provider = ImageProvider(progressBitmap),
+                contentDescription = "Прогресс урока",
+                modifier = GlanceModifier.size(RING_SIZE_DP.dp)
             )
         }
     }
+}
+
+@Composable
+private fun BreakSection(status: ScheduleStatus.Break) {
+    Column(modifier = GlanceModifier.fillMaxWidth()) {
+        Text(
+            text = status.nextSubject,
+            style = TextStyle(
+                color = TEXT_WHITE,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            maxLines = 1
+        )
+        Text(
+            text = "До начала ${status.minutesUntilStart} мин",
+            style = TextStyle(
+                color = TEXT_GREEN,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            maxLines = 1
+        )
+        Text(
+            text = "До конца дня: ${status.timeUntilDayEnd}",
+            style = TextStyle(
+                color = TEXT_LIGHT_GRAY,
+                fontSize = 10.sp
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun StatusMessageSection(message: String) {
+    Text(
+        text = message,
+        style = TextStyle(
+            color = TEXT_WHITE,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        ),
+        maxLines = 1
+    )
 }
 
 @Composable

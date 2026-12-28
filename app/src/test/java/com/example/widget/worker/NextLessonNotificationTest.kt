@@ -65,6 +65,31 @@ class NextLessonNotificationTest {
     }
 
     @Test
+    fun `empty list returns null`() {
+        assertNull(NextLessonNotification.findNextLesson(emptyList(), false, LocalTime.of(8, 0)))
+    }
+
+    @Test
+    fun `malformed lesson time is ignored`() {
+        val withBroken = listOf(
+            lesson("bad", "Сломанный"),
+            lesson("10:00", "Физика")
+        )
+        val next = NextLessonNotification.findNextLesson(withBroken, false, LocalTime.of(9, 0))
+        assertEquals("Физика", next?.subject)
+    }
+
+    @Test
+    fun `exact lesson start returns following lesson and null if last`() {
+        val next = NextLessonNotification.findNextLesson(lessons, false, LocalTime.of(10, 0))
+        assertEquals("Химия", next?.subject)
+        assertEquals("11:00", next?.startTime)
+
+        val lastOnly = listOf(lesson("10:00", "Физика"))
+        assertNull(NextLessonNotification.findNextLesson(lastOnly, false, LocalTime.of(10, 0)))
+    }
+
+    @Test
     fun `notification hides time and is public ongoing`() {
         val context = RuntimeEnvironment.getApplication()
         val notification = NextLessonNotification.buildNotification(

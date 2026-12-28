@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -24,9 +25,10 @@ object WidgetUpdateScheduler {
 
     const val ACTION_UPDATE_WIDGET = "com.example.widget.action.UPDATE_WIDGET"
 
+    private const val TAG = "WidgetUpdateScheduler"
     private const val ALARM_REQUEST_CODE = 1001
-    private const val PERIODIC_WORK_NAME = "schedule_widget_periodic_update"
-    private const val ONE_TIME_WORK_NAME = "schedule_widget_one_time_update"
+    private const val PERIODIC_WORK_NAME = WorkConstants.WIDGET_PERIODIC_NAME
+    private const val ONE_TIME_WORK_NAME = WorkConstants.WIDGET_ONE_TIME_NAME
 
     fun scheduleNext(context: Context) {
         val appContext = context.applicationContext
@@ -86,7 +88,8 @@ object WidgetUpdateScheduler {
                 else ->
                     alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
             }
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Точный будильник недоступен, используется неточный", e)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
@@ -98,7 +101,10 @@ object WidgetUpdateScheduler {
     }
 
     private fun schedulePeriodicWork(context: Context) {
-        val request = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(15, TimeUnit.MINUTES)
+        val request = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(
+            WorkConstants.UPDATE_PERIOD_MINUTES,
+            TimeUnit.MINUTES
+        )
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PERIODIC_WORK_NAME,
