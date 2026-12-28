@@ -25,6 +25,7 @@ Android-приложение для ведения школьного распи
 - Общие константы: `DiaryContract` (URL), `PrefsKeys` (имена prefs и ключи), `WorkConstants` (unique names, 15 мин, backoff 30 с), `TimeUtils` (парсинг/формат `HH:mm`), `ScheduleRefresh` (обновление виджета и уведомления).
 - `CancellationException` в воркерах и репозитории пробрасывается (не превращается в `retry`); ошибки фоновых обновлений логируются через `Log.w` без cookie и персональных данных.
 - Длинные функции разбиты на приватные composable/helper'ы (`ScheduleContent`, `CurrentLessonSection`, `BreakSection`, `loadWidgetData`, `DiaryHttpClient`, `DiarySyncState`).
+- Удалён неиспользуемый код: drawable `bg_dots.xml`, `dot_pattern.xml`, `circle_progress_bg.xml`, неиспользуемые DAO-методы, лишний импорт и зависимости `ui-tooling-preview`, `lifecycle-runtime-ktx`.
 - Unit-тесты (41): `ScheduleStatusCalculatorTest` (4 состояния, выходной, пустой список, границы урока, некорректное время), `DiaryParserTest` (включая пустой HTML, отсутствие аккордеонов, некорректные даты, fallback без `<b>`), `NextLessonNotificationTest` (пустой список, некорректное время, ровно начало урока), `TimeValidationTest`, `ArcBitmapTest`, `DotsBackgroundTest`, `WidgetUpdateSchedulerTest`.
 
 ## Стек
@@ -68,7 +69,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Виджет: дизайн
 
-- **Фон**: чёрный `#0D0D0D` с редкими белыми точками (плитка 8dp, точка 2dp, белый alpha ≈ 0.15) и скруглёнными углами 16dp. XML `res/drawable/bg_dots.xml` (layer-list + `<bitmap tileMode="repeat">`) остаётся для превью/справочно, но в RemoteViews такой фон не отображался, поэтому в виджете он рендерится в `Bitmap` через `Canvas` (`util/DotsBackground.kt`) и передаётся как `ImageProvider(bitmap)`; `Bitmap` кэшируется в `LruCache` по размеру виджета (dp из `AppWidgetManager.getAppWidgetOptions`) и плотности экрана.
+- **Фон**: чёрный `#0D0D0D` с редкими белыми точками (плитка 8dp, точка 2dp, белый alpha ≈ 0.15) и скруглёнными углами 16dp. В RemoteViews XML-фон не отображался, поэтому он рендерится в `Bitmap` через `Canvas` (`util/DotsBackground.kt`) и передаётся как `ImageProvider(bitmap)`; `Bitmap` кэшируется в `LruCache` по размеру виджета (dp из `AppWidgetManager.getAppWidgetOptions`) и плотности экрана.
 - **Скругление фона**: `Canvas.drawRoundRect`/`Path.addRoundRect` с радиусом 16dp + `clipPath` (точки не выходят за скруглённый контур, углы прозрачные) — работает на всех API от `minSdk 24`; `GlanceModifier.cornerRadius` доступен только с API 31+.
 - **Карточки**: овальные, `rounded_card.xml` — rectangle `#1A1A1A`, `corners radius="24dp"`; используются для верхней карточки статуса и нижней карточки оценок.
 - **Кольцо прогресса**: `Canvas.drawCircle` (трек) + `Canvas.drawArc` от −90°, `Paint.Cap.ROUND`, `ANTI_ALIAS_FLAG` → `Bitmap` → `ImageProvider(bitmap)` (`util/ArcBitmap.kt`); результат кэшируется в `LruCache` по размеру, проценту, толщине и цветам; цвета: трек `#333333`, прогресс `#4CAF50`.

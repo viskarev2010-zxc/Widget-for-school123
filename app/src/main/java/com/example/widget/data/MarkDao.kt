@@ -13,9 +13,6 @@ interface MarkDao {
     @Query("SELECT * FROM marks ORDER BY date DESC, id DESC")
     fun observeAll(): Flow<List<Mark>>
 
-    @Query("SELECT * FROM marks ORDER BY date DESC, id DESC")
-    suspend fun getAll(): List<Mark>
-
     @Query("SELECT * FROM marks ORDER BY date DESC, id DESC LIMIT :limit")
     suspend fun getLatest(limit: Int): List<Mark>
 

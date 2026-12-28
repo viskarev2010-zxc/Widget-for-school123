@@ -52,7 +52,6 @@ import com.example.widget.data.AppDatabase
 import com.example.widget.data.DEFAULT_BELL_SLOTS
 import com.example.widget.data.DaySchedule
 import com.example.widget.data.Lesson
-import com.example.widget.data.ScheduleDao
 import com.example.widget.sync.DiaryCookieStore
 import com.example.widget.sync.HttpException
 import com.example.widget.sync.MarksRepository
