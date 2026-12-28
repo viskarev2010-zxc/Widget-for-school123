@@ -30,9 +30,13 @@ import java.time.format.DateTimeFormatter
  */
 object NextLessonNotification {
 
-    private const val CHANNEL_ID = "next_lesson_channel"
+    // v2 — новый ID канала, чтобы сбросить старые настройки звука/вибрации:
+    // на Android 8.0+ свойства канала нельзя изменить после создания,
+    // поэтому старый next_lesson_channel удаляется, а настройки задаются заново.
+    internal const val CHANNEL_ID = "next_lesson_channel_v2"
+    private const val LEGACY_CHANNEL_ID = "next_lesson_channel"
     private const val CHANNEL_NAME = "Следующий урок"
-    private const val NOTIFICATION_ID = 2001
+    internal const val NOTIFICATION_ID = 2001
     private const val PREFS_NAME = "notification_prefs"
     private const val KEY_PERMISSION_ASKED = "post_notifications_asked"
 
@@ -96,7 +100,14 @@ object NextLessonNotification {
 
         val time = formatStartTime(lesson.startTime)
         val text = "Следующий урок: ${lesson.subject} в $time"
+        val notification = buildNotification(context, text)
 
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    internal fun buildNotification(context: Context, text: String): Notification {
         val contentIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -107,7 +118,7 @@ object NextLessonNotification {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_lesson)
             .setContentTitle("Расписание")
             .setContentText(text)
@@ -117,13 +128,13 @@ object NextLessonNotification {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setSound(null)
+            .setVibrate(null)
+            .setDefaults(0)
+            .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .build()
-
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-        }
     }
 
     fun cancel(context: Context) {
@@ -132,9 +143,15 @@ object NextLessonNotification {
         }
     }
 
-    private fun ensureChannel(context: Context) {
+    internal fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+
+        // Старый канал без версии мог быть создан со звуком/вибрацией;
+        // на Android 8.0+ его свойства изменить нельзя — удаляем и создаём v2.
+        if (manager.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+        }
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
 
         val channel = NotificationChannel(

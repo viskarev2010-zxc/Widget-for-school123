@@ -71,9 +71,9 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Уведомление на экране блокировки
 
-- Текст: «Следующий урок: [предмет] в [время]» (например, «Следующий урок: Математика в 10:00»); заголовок «Расписание».
-- Реализация: `worker/NextLessonNotification.kt` — `NotificationCompat.Builder`, `setVisibility(VISIBILITY_PUBLIC)`, `setOngoing(true)` (не смахивается), `setOnlyAlertOnce(true)`, `setSilent(true)`, `PRIORITY_LOW`, клик открывает `MainActivity`.
-- Канал: `next_lesson_channel`, `IMPORTANCE_LOW` (без звука/вибрации), `lockscreenVisibility = PUBLIC`, без бейджа.
+- Текст: «Следующий урок: [предмет] в [время]» (например, «Следующий урок: Математика в 10:00»); заголовок «Расписание». Метка времени скрыта (`setShowWhen(false)`), поэтому «Сейчас» на экране блокировки не показывается.
+- Реализация: `worker/NextLessonNotification.kt` — `NotificationCompat.Builder`, `setVisibility(VISIBILITY_PUBLIC)`, `setOngoing(true)` (не смахивается), `setOnlyAlertOnce(true)`, `setSilent(true)`, `setSound(null)`, `setVibrate(null)`, `setDefaults(0)`, `setShowWhen(false)`, `PRIORITY_LOW`, клик открывает `MainActivity`. Обновление идёт с тем же `NOTIFICATION_ID = 2001`, поэтому не создаёт новое уведомление и не издаёт звук повторно.
+- Канал: `next_lesson_channel_v2`, `IMPORTANCE_LOW` (без звука/вибрации), `setSound(null, null)`, `enableVibration(false)`, `setShowBadge(false)`, `lockscreenVisibility = PUBLIC`. Версия `_v2` и удаление старого `next_lesson_channel` нужны, чтобы сбросить настройки канала, созданного ранее со звуком/вибрацией: на Android 8.0+ свойства канала после создания не меняются.
 - Обновление: вызывается в `WidgetUpdateWorker.doWork()` (в `finally`, каждую минуту через AlarmManager), `MarksSyncWorker` после успешного синка оценок, а также в `ScheduleScreen` при изменении расписания и ручном обновлении.
 - Если следующего урока нет (выходной, все уроки прошли/начались) — уведомление скрывается (`cancel`).
 - Android 13+: `POST_NOTIFICATIONS` объявлен в манифесте и запрашивается один раз при первом запуске (`ScheduleScreen`, флаг в `notification_prefs`).
@@ -103,5 +103,5 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 7. Проверить состояния: «Перемена», «Уроков нет», «Уроки закончились».
 8. Проверить `sessionExpired` → текст «Требуется вход».
 9. Проверить, что виджет обновляется при смене урока (AlarmManager) и после синка оценок (`MarksSyncWorker`).
-10. Заблокировать экран — должно быть видно уведомление «Следующий урок: [предмет] в [время]» (нужно разрешить уведомления и показ на экране блокировки).
-11. Дождаться смены урока/перемены — текст уведомления обновляется; после последнего урока уведомление исчезает.
+10. Заблокировать экран — должно быть видно уведомление «Следующий урок: [предмет] в [время]» без метки «Сейчас» (нужно разрешить уведомления и показ на экране блокировки).
+11. Дождаться смены урока/перемены — текст уведомления обновляется без звука/вибрации; после последнего урока уведомление исчезает.

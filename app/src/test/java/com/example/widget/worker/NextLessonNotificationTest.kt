@@ -1,11 +1,23 @@
 package com.example.widget.worker
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import com.example.widget.data.Lesson
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class NextLessonNotificationTest {
 
     private fun lesson(start: String, subject: String) = Lesson(
@@ -50,5 +62,57 @@ class NextLessonNotificationTest {
     @Test
     fun `day off returns null`() {
         assertNull(NextLessonNotification.findNextLesson(lessons, true, LocalTime.of(8, 0)))
+    }
+
+    @Test
+    fun `notification hides time and is public ongoing`() {
+        val context = RuntimeEnvironment.getApplication()
+        val notification = NextLessonNotification.buildNotification(
+            context,
+            "Следующий урок: Физика в 10:00"
+        )
+
+        assertFalse(notification.extras.getBoolean(Notification.EXTRA_SHOW_WHEN, true))
+        assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertEquals(Notification.VISIBILITY_PUBLIC, notification.visibility)
+        assertEquals(
+            "Следующий урок: Физика в 10:00",
+            notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        )
+    }
+
+    @Test
+    fun `channel is low importance silent without vibration`() {
+        val context = RuntimeEnvironment.getApplication()
+        NextLessonNotification.ensureChannel(context)
+
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(NextLessonNotification.CHANNEL_ID)
+        assertNotNull(channel)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        assertNull(channel.sound)
+        assertFalse(channel.shouldVibrate())
+        assertEquals(Notification.VISIBILITY_PUBLIC, channel.lockscreenVisibility)
+    }
+
+    @Test
+    fun `legacy channel with sound is deleted and recreated without sound`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val legacy = NotificationChannel(
+            "next_lesson_channel",
+            "Старый канал",
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
+        manager.createNotificationChannel(legacy)
+
+        NextLessonNotification.ensureChannel(context)
+
+        assertNull(manager.getNotificationChannel("next_lesson_channel"))
+        val channel = manager.getNotificationChannel(NextLessonNotification.CHANNEL_ID)
+        assertNotNull(channel)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        assertNull(channel.sound)
+        assertFalse(channel.shouldVibrate())
     }
 }
